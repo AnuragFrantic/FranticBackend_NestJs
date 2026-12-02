@@ -76,13 +76,23 @@ export class ContentService {
   }
 
   async create(resource: string, data: Doc) {
-    const doc = await this.model(resource).create(this.clean(data));
+    const clean = this.clean(data);
+    if (resource === 'blogs' && clean.status === 'published' && !clean.publishedAt) clean.publishedAt = new Date();
+    const doc = await this.model(resource).create(clean);
     return doc.toObject();
   }
 
   async update(resource: string, id: string, data: Doc) {
     this.checkId(id);
-    const doc = await this.model(resource).findByIdAndUpdate(id, { $set: this.clean(data) }, { new: true }).lean();
+    const clean = this.clean(data);
+    // A blog getting published for the first time is stamped with today's date automatically —
+    // the admin panel has no date field for this, and re-saving an already-published post must
+    // never reset its original date, so this only fires once, when none is on record yet.
+    if (resource === 'blogs' && clean.status === 'published' && !clean.publishedAt) {
+      const existing = await this.model(resource).findById(id).lean();
+      if (!existing?.publishedAt) clean.publishedAt = new Date();
+    }
+    const doc = await this.model(resource).findByIdAndUpdate(id, { $set: clean }, { new: true }).lean();
     if (!doc) throw new NotFoundException('Not found');
     return doc;
   }

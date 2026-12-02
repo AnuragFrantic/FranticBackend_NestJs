@@ -5,6 +5,7 @@ import { ContentService, RESOURCES } from '../content/content.service.js';
 import { UPLOAD_DIR } from '../media/media.controller.js';
 import { UsersService } from '../users/users.service.js';
 import { fixCompanyFacts } from './company-facts.fix.js';
+import { fixBlogDates } from './blog-dates.fix.js';
 
 /**
  * On start-up:
@@ -71,6 +72,8 @@ export class SeedService implements OnApplicationBootstrap {
 
       // one-time correction of old company numbers in pages edited before Nov 2026
       await fixCompanyFacts(this.content);
+      // backfill a missing publish date on posts published before this was auto-stamped
+      await fixBlogDates(this.content);
       return;
     }
 

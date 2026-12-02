@@ -47,14 +47,19 @@ export async function fixCompanyFacts(content: ContentService) {
   const homeStats = (home.stats as HomeStat[] | undefined) ?? [];
   const homeOutdated = hasForbidden({ ...home, stats: undefined }) || homeStats.some((s) => /year/i.test(s.label) && s.value < 10);
 
-  if (!outdatedPages.length && !outdatedFaqs.length && !outdatedTestimonials.length && !homeOutdated) return;
+  const site = await content.getSetting('site');
+  const sitePhones = (site.phones as string[] | undefined) ?? [];
+  // The US number was removed site-wide — drop it (and any other "+1" number) from the phone list.
+  const siteOutdated = sitePhones.some((p) => p.trim().startsWith('+1'));
+
+  if (!outdatedPages.length && !outdatedFaqs.length && !outdatedTestimonials.length && !homeOutdated && !siteOutdated) return;
 
   const dir = join(process.cwd(), 'seed', 'backups');
   mkdirSync(dir, { recursive: true });
   const stamp = new Date().toISOString().replace(/[:.]/g, '-');
   writeFileSync(
     join(dir, `company-facts-${stamp}.json`),
-    JSON.stringify({ servicePages: outdatedPages, faqs: outdatedFaqs, testimonials: outdatedTestimonials, home }, null, 2),
+    JSON.stringify({ servicePages: outdatedPages, faqs: outdatedFaqs, testimonials: outdatedTestimonials, home, site }, null, 2),
   );
 
   let phrases = 0;
@@ -66,7 +71,12 @@ export async function fixCompanyFacts(content: ContentService) {
       }
       return s;
     }
-    if (Array.isArray(v)) return v.map(fix);
+    if (Array.isArray(v)) {
+      // Drop any "Ways to Reach Us" item for the removed USA phone number, wherever it appears.
+      return v
+        .map(fix)
+        .filter((item) => !(item && typeof item === 'object' && /phone\s*\(usa\)/i.test(String((item as Doc).title ?? ''))));
+    }
     if (v && typeof v === 'object' && !(v instanceof Date) && v.constructor === Object) {
       return Object.fromEntries(Object.entries(v).map(([k, x]) => [k, k === '_id' ? x : fix(x)]));
     }
@@ -104,7 +114,12 @@ export async function fixCompanyFacts(content: ContentService) {
     await content.saveSetting('home', fixedHome);
   }
 
+  if (siteOutdated) {
+    const fixedSite = fix({ ...site, phones: sitePhones.filter((p) => !p.trim().startsWith('+1')) }) as Doc;
+    await content.saveSetting('site', fixedSite);
+  }
+
   console.log(
-    `Company facts fixed: ${outdatedPages.length} page(s) (${slugsRenamed} slug rename(s)), ${outdatedFaqs.length} FAQ(s), ${outdatedTestimonials.length} testimonial(s), ${phrases} phrase(s) replaced${homeOutdated ? ', homepage text & stats updated' : ''}. Backup: seed/backups/company-facts-${stamp}.json`,
+    `Company facts fixed: ${outdatedPages.length} page(s) (${slugsRenamed} slug rename(s)), ${outdatedFaqs.length} FAQ(s), ${outdatedTestimonials.length} testimonial(s), ${phrases} phrase(s) replaced${homeOutdated ? ', homepage text & stats updated' : ''}${siteOutdated ? ', US phone removed from settings' : ''}. Backup: seed/backups/company-facts-${stamp}.json`,
   );
 }
